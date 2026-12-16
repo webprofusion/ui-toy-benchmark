@@ -1,0 +1,14 @@
+# Rust build outputs
+**/target/
+
+# .NET build & publish outputs
+**/bin/
+**/obj/
+**/publish-aot/
+*.dSYM/
+
+# OS & editor files
+.DS_Store
+.vscode/
+.idea/
+*.swp
