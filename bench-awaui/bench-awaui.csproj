@@ -8,6 +8,7 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="AwAUI.Desktop.macOS" Version="0.2.19" />
+    <PackageReference Include="AwAUI.Desktop.macOS" Version="0.3.10" Condition="!$([MSBuild]::IsOSPlatform('Windows'))" />
+    <PackageReference Include="AwAUI.Desktop.Windows" Version="0.3.10" Condition="$([MSBuild]::IsOSPlatform('Windows'))" />
   </ItemGroup>
 </Project>

@@ -73,6 +73,57 @@ struct RusageSnap {
     max_rss_bytes: u64,
 }
 
+#[cfg(windows)]
+fn read_rusage() -> RusageSnap {
+    #[repr(C)]
+    #[derive(Default)]
+    struct FileTime {
+        lo: u32,
+        hi: u32,
+    }
+    impl FileTime {
+        fn secs(&self) -> f64 {
+            (((self.hi as u64) << 32) | self.lo as u64) as f64 * 1e-7
+        }
+    }
+    // PROCESS_MEMORY_COUNTERS
+    #[repr(C)]
+    #[derive(Default)]
+    struct MemCounters {
+        cb: u32,
+        page_faults: u32,
+        peak_working_set: usize,
+        rest: [usize; 7],
+    }
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetCurrentProcess() -> isize;
+        fn GetProcessTimes(
+            process: isize,
+            created: *mut FileTime,
+            exited: *mut FileTime,
+            kernel: *mut FileTime,
+            user: *mut FileTime,
+        ) -> i32;
+        fn K32GetProcessMemoryInfo(process: isize, counters: *mut MemCounters, cb: u32) -> i32;
+    }
+    let (mut created, mut exited) = (FileTime::default(), FileTime::default());
+    let (mut kernel, mut user) = (FileTime::default(), FileTime::default());
+    let cb = std::mem::size_of::<MemCounters>() as u32;
+    let mut mem = MemCounters { cb, ..Default::default() };
+    unsafe {
+        let me = GetCurrentProcess();
+        GetProcessTimes(me, &mut created, &mut exited, &mut kernel, &mut user);
+        K32GetProcessMemoryInfo(me, &mut mem, cb);
+    }
+    RusageSnap {
+        user_s: user.secs(),
+        sys_s: kernel.secs(),
+        max_rss_bytes: mem.peak_working_set as u64,
+    }
+}
+
+#[cfg(unix)]
 fn read_rusage() -> RusageSnap {
     unsafe {
         let mut ru: libc::rusage = std::mem::zeroed();

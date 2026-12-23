@@ -1,0 +1,13 @@
+/// `bench-blood`: the UI toy benchmark app on Blood's first-party `ui` toolkit.
+Package {
+    name: "bench-blood"
+    src: "."
+    entry: "bench.app.main"
+    caps: [.Stdio, .Env]
+    deps: [
+        Dep { name: "ui", source: .Git { url: "https://github.com/anomalyco/blood.git", rev: "0121ca79f9917b5666866230dedfb3e1eadce3dd", path: "pkg/ui" }, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
+        Dep { name: "ui.tokens", source: .Git { url: "https://github.com/anomalyco/blood.git", rev: "0121ca79f9917b5666866230dedfb3e1eadce3dd", path: "pkg/ui/tokens" } }
+    ]
+    // Windows equivalents of getrusage(RUSAGE_SELF), used only by the in-process CPU/RSS probe.
+    ffi: Ffi { symbols: ["GetProcessTimes", "K32GetProcessMemoryInfo"] }
+}

@@ -107,6 +107,22 @@ internal struct RusageMac
     public long RuNivcsw;
 }
 
+/// <summary>Win32 PROCESS_MEMORY_COUNTERS.</summary>
+[StructLayout(LayoutKind.Sequential)]
+internal struct MemCounters
+{
+    public uint Cb;
+    public uint PageFaultCount;
+    public nuint PeakWorkingSet;
+    public nuint WorkingSet;
+    public nuint QuotaPeakPagedPool;
+    public nuint QuotaPagedPool;
+    public nuint QuotaPeakNonPagedPool;
+    public nuint QuotaNonPagedPool;
+    public nuint Pagefile;
+    public nuint PeakPagefile;
+}
+
 internal readonly record struct RusageSnap(double UserS, double SysS, ulong MaxRssBytes);
 
 internal static partial class NativeRusage
@@ -114,8 +130,21 @@ internal static partial class NativeRusage
     [LibraryImport("libSystem.B.dylib", EntryPoint = "getrusage")]
     private static partial int GetRusageNative(int who, out RusageMac usage);
 
+    [LibraryImport("kernel32.dll", EntryPoint = "GetProcessTimes")]
+    private static partial int GetProcessTimes(nint process, out long created, out long exited, out long kernel, out long user);
+
+    [LibraryImport("kernel32.dll", EntryPoint = "K32GetProcessMemoryInfo")]
+    private static partial int GetProcessMemoryInfo(nint process, out MemCounters counters, uint cb);
+
     public static RusageSnap Read()
     {
+        if (OperatingSystem.IsWindows())
+        {
+            const nint self = -1; // GetCurrentProcess()
+            _ = GetProcessTimes(self, out _, out _, out long kernel, out long user);
+            _ = GetProcessMemoryInfo(self, out var mem, (uint)Marshal.SizeOf<MemCounters>());
+            return new RusageSnap(user * 1e-7, kernel * 1e-7, mem.PeakWorkingSet);
+        }
         if (GetRusageNative(0 /* RUSAGE_SELF */, out var ru) == 0)
         {
             double u = ru.RuUtime.TvSec + ru.RuUtime.TvUsec * 1e-6;
@@ -279,6 +308,8 @@ internal sealed class CardItem
 internal sealed class BenchComponent : Component
 {
     private static readonly string[] Tags = ["DSP", "EQ", "DYN", "MOD"];
+
+    public Action? Built;
 
     private static readonly (string Title, string Val, string Sub, string Badge)[] Kpis =
     [
@@ -815,6 +846,7 @@ internal sealed class BenchComponent : Component
 
         double elapsedUs = (Stopwatch.GetTimestamp() - tStart) * 1_000_000.0 / Stopwatch.Frequency;
         _metrics.RecordBuild(elapsedUs);
+        Built?.Invoke();
         return root;
     }
 }
@@ -842,13 +874,13 @@ internal sealed class BenchApplication : Application
             };
             desktop.MainWindow = win;
 
-            win.Opened += w =>
+            // Listen from the first Build(): the first frame can complete before Opened is raised.
+            UIHost? hooked = null;
+            void HookFrames()
             {
-                w.Activate();
-                var host = w.Host;
-                if (host is null) return;
+                if (hooked is not null || win.Host is not { } host) return;
+                hooked = host;
                 Metrics.SetBackendName(host.BackendName);
-
                 host.FrameCompleted += h =>
                 {
                     if (Volatile.Read(ref _done) != 0) return;
@@ -873,8 +905,22 @@ internal sealed class BenchApplication : Application
                         });
                     }
                 };
+            }
+            component.Built = HookFrames;
 
-                // Kick off the first frame / animated loop
+            win.Opened += w =>
+            {
+                w.Activate();
+                var host = w.Host;
+                if (host is null) return;
+                if (hooked is null)
+                {
+                    // Too late to see the first frame, so ask for another one to start the loop.
+                    HookFrames();
+                    host.RequestFrame();
+                }
+
+                // Non-animated modes: measure on a timer without waking frames
                 if (!Config.IsAnimated && Config.DurationS is double dur)
                 {
                     _ = Task.Run(async () =>
@@ -910,9 +956,7 @@ internal static class Program
         BenchApplication.T0Ticks = tMain;
 
         return AwAppBuilder.Create()
-            .UsePlatformDetect()
             .UseGpuRenderer(!cfg.ForceSoftware)
-            .UseDefaultTextEngine()
             .Run<BenchApplication>(args);
     }
 }

@@ -1,0 +1,424 @@
+/// UI toy benchmark on Blood's first-party `ui` toolkit: the same 1000x700 app, layout and
+/// workloads as `bench-rune`, `bench-gpui` and `bench-awaui`.
+///
+/// `--live` drives the meter fills through `View.live_box` / `FrameBuffers.apply_live`, Blood's
+/// paint-only path. It has no live *text* binding, so dB labels and the frame counter stay still in
+/// that mode: less work than Rune's `LiveText` or AwAUI's `BindFormatted` rows.
+namespace bench.app
+
+const W: f32 = 1000.0
+const H: f32 = 700.0
+const TRACK_H: f32 = 340.0
+const TAGS: [str; 4] = ["DSP", "EQ", "DYN", "MOD"]
+
+@derive(Copy, Eq) pub enum Mode { Idle, Meters, Grid, Stress }
+
+fn Mode.name(m: Mode) -> str {
+    match m { .Idle => "idle", .Meters => "meters", .Grid => "grid", .Stress => "stress" }
+}
+
+fn Mode.animated(m: Mode) -> bool { m is .Meters | .Stress }
+
+@derive(Copy, Eq) pub enum Msg { Dec, Inc, Reset, Show(Mode), Select(u64) }
+
+struct Card { name: str, tag: str, value: f32, active: bool }
+
+struct Bench {
+    mode: Mode
+    live: bool
+    counter: i64 = 0
+    selected: u64 = 0
+    frame: u64 = 0
+    meters: [f32; 32] = [0.35; 32]
+    peaks: [f32; 32] = [0.35; 32]
+    cards: Vec<Card>
+}
+
+fn make_cards() -> Vec<Card> {
+    let cards = Vec.with_capacity<Card>(200)
+    for i in 0..200u64 {
+        cards.push(Card {
+            name: "Strip #${pad3(i + 1)}"
+            tag: TAGS[i % 4]
+            value: std.f32.clamp(std.f32.sin(i.to_f32() * 0.37) * 0.5 + 0.5, 0.05, 0.98)
+            active: i % 3 != 0
+        })
+    }
+    cards
+}
+
+fn Bench.advance(mut s: Bench, t: f32) {
+    s.frame += 1
+    if s.mode is .Meters {
+        for i in 0..32u64 {
+            let x = i.to_f32()
+            let wave = std.f32.sin(t * 2.3 + x * 0.41) * std.f32.cos(t * 0.7 + x * 0.19).abs()
+            let v = std.f32.clamp(0.5 + 0.45 * wave, 0.02, 0.99)
+            s.meters[i] = v
+            s.peaks[i] = std.f32.max(s.peaks[i] - 0.004, v)
+        }
+    } else if s.mode is .Stress {
+        for i in 0..s.cards.len() {
+            let v = std.f32.clamp(0.5 + 0.48 * std.f32.sin(t * 2.1 + i.to_f32() * 0.23), 0.02, 0.99)
+            s.cards[i].value = v
+            s.cards[i].active = v > 0.35
+        }
+    }
+}
+
+// --- Formatting and colours -------------------------------------------------------------------
+
+const ZERO: std.text.Char = std.text.Char(48)
+const SPACE: std.text.Char = std.text.Char(32)
+
+fn pad_n(x: str, width: u64, fill: std.text.Char) -> str {
+    let out: str = ""
+    out.push_pad_start(x, width, fill)
+    out
+}
+fn pad2(n: u64) -> str { pad_n("$n", 2, ZERO) }
+fn pad3(n: u64) -> str { pad_n("$n", 3, ZERO) }
+fn fixed(x: f32, decimals: u64) -> str { std.text.fmt_f32_fixed(x, decimals) }
+fn signed(x: f32, decimals: u64) -> str {
+    let s = fixed(x, decimals)
+    if x >= 0.0 { "+$s" } else { s }
+}
+fn decibels(v: f32) -> f32 { 20.0 * std.f32.log10(std.f32.max(v, 0.001)) }
+
+fn rgb(hex: u32) -> ui.Color { ui.Color.from_rgb(hex, 1.0) }
+
+fn meter_color(v: f32) -> ui.Color {
+    if v >= 0.90 { rgb(0xef4444) } else if v >= 0.70 { rgb(0xf59e0b) } else { rgb(0x22c55e) }
+}
+
+fn ink(mut v: ui.View<Msg>, size: f32, face: u8, hex: u32) -> ui.StyleId {
+    v.style(ui.Style { font: ui.Font.sized(size, face), color: .Some(rgb(hex)) })
+}
+
+fn panel(radius: f32, pad: ui.Insets) -> ui.Style {
+    ui.Style { radius, pad, bg: .Some(rgb(0x1a1e26)), border_w: 1.0, border: .Some(rgb(0x2a3140)) }
+}
+
+fn solid(mut v: ui.View<Msg>, radius: f32, fill: ui.Color) -> ui.StyleId {
+    v.style(ui.Style { radius, bg: .Some(fill) })
+}
+
+// --- View -------------------------------------------------------------------------------------
+
+fn pill(mut v: ui.View<Msg>, key: str, label: str, active: bool, msg: Msg) {
+    let st = v.style(ui.Style {
+        font: ui.Font.aligned(12.0, ui.FACE_SEMIBOLD, .Center), color: .Some(rgb(0xf1f5f9))
+        radius: 6.0, pad: ui.Insets.xy(10.0, 5.0), border_w: 1.0
+        bg: .Some(rgb(if active { 0x3b82f6 } else { 0x242a36 }))
+        border: .Some(rgb(if active { 0x60a5fa } else { 0x333c4d }))
+    })
+    v.button_box(key, label, .Hug, .Fixed(28.0), st, msg)
+}
+
+fn header(s: Bench, mut v: ui.View<Msg>) {
+    let bar = v.style(panel(8.0, ui.Insets.xy(14.0, 0.0)))
+    v.row("header", ui.Box { h: .Fixed(48.0), gap: 10.0, align: .Center, style: bar }) { mut v =>
+        let title = ink(mut v, 14.0, ui.FACE_BOLD, 0xf8fafc)
+        v.text("title", if s.live { "BenchApp — Blood (Live)" } else { "BenchApp — Blood" }, title)
+        v.spacer("s0", .Fixed(12.0), .Fixed(1.0))
+        pill(mut v, "btn-dec", "-", false, .Dec)
+        let count = ink(mut v, 12.0, ui.FACE_SEMIBOLD, 0xe2e8f0)
+        v.text("counter", "Count: ${s.counter}", count)
+        pill(mut v, "btn-inc", "+", false, .Inc)
+        pill(mut v, "btn-rst", "Reset", false, .Reset)
+        v.space()
+        pill(mut v, "m-idle", "Idle", s.mode == .Idle, .Show(.Idle))
+        pill(mut v, "m-meters", "Meters (32)", s.mode == .Meters, .Show(.Meters))
+        pill(mut v, "m-grid", "Grid (200)", s.mode == .Grid, .Show(.Grid))
+        pill(mut v, "m-stress", "Stress (200)", s.mode == .Stress, .Show(.Stress))
+        v.spacer("s1", .Fixed(8.0), .Fixed(1.0))
+        let status = ink(mut v, 12.0, ui.FACE_MEDIUM, 0x94a3b8)
+        v.text("status", "Frame #${s.frame}", status)
+    }
+}
+
+struct Kpi { title: str, value: str, sub: str, badge: str }
+
+const KPIS: [Kpi; 12] = [
+    Kpi { title: "Sample Rate", value: "48.0 kHz", sub: "WASAPI / D3D12", badge: "OK" },
+    Kpi { title: "Buffer Size", value: "128 smp", sub: "2.67 ms roundtrip", badge: "LOW" },
+    Kpi { title: "DSP Load", value: "14.2%", sub: "6 active nodes", badge: "OK" },
+    Kpi { title: "Active Preset", value: "Studio Clean", sub: "Bank A • Slot 04", badge: "SAVED" },
+    Kpi { title: "Input Gain", value: "-0.5 dB", sub: "Auto-level armed", badge: "IN" },
+    Kpi { title: "Noise Gate", value: "-58.0 dB", sub: "Threshold locked", badge: "OPEN" },
+    Kpi { title: "Cab IR A", value: "4x12 V30", sub: "48kHz 24-bit WAV", badge: "IR" },
+    Kpi { title: "Cab IR B", value: "2x12 Green", sub: "Phase aligned", badge: "IR" },
+    Kpi { title: "Output Peak", value: "-4.2 dBFS", sub: "Limiter idle", badge: "SAFE" },
+    Kpi { title: "MIDI Clock", value: "120.0 BPM", sub: "Internal sync", badge: "SYNC" },
+    Kpi { title: "Counter Val", value: "Interactive", sub: "Use +/- in header", badge: "UI" },
+    Kpi { title: "Selected Card", value: "Grid Index", sub: "Click any card", badge: "SEL" },
+]
+
+fn idle_body(s: Bench, mut v: ui.View<Msg>) {
+    v.col("idle-grid", ui.Box { h: .Fill, gap: 12.0 }) { mut v =>
+        for r in 0..3u64 {
+            v.row_ix(r, ui.Box { h: .Fill, gap: 12.0 }) { mut v =>
+                for c in 0..4u64 {
+                    let idx = r * 4 + c
+                    let card = v.style(panel(8.0, ui.Insets.all(14.0)))
+                    v.col_ix(c, ui.Box { h: .Fill, gap: 8.0, style: card }) { mut v =>
+                        v.row("top", ui.Box { align: .Center }) { mut v =>
+                            let title = ink(mut v, 12.0, ui.FACE_MEDIUM, 0x94a3b8)
+                            v.text("title", KPIS[idx].title, title)
+                            v.space()
+                            badge(mut v, KPIS[idx].badge, ui.Insets.xy(6.0, 2.0), 4.0, 0x1e293b, 10.0, 0x60a5fa)
+                        }
+                        let value = ink(mut v, 22.0, ui.FACE_BOLD, 0xf8fafc)
+                        if idx == 10 {
+                            v.text("value", "${s.counter}", value)
+                        } else if idx == 11 {
+                            v.text("value", "#${pad3(s.selected + 1)}", value)
+                        } else {
+                            v.text("value", KPIS[idx].value, value)
+                        }
+                        let sub = ink(mut v, 11.0, ui.FACE_REGULAR, 0x64748b)
+                        v.text("sub", KPIS[idx].sub, sub)
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn badge(mut v: ui.View<Msg>, label: str, pad: ui.Insets, radius: f32, fill: u32, size: f32, color: u32) {
+    let st = v.style(ui.Style { pad, radius, bg: .Some(rgb(fill)) })
+    v.row("badge", ui.Box { w: .Hug, style: st }) { mut v =>
+        let txt = ink(mut v, size, ui.FACE_BOLD, color)
+        v.text("t", label, txt)
+    }
+}
+
+fn tile(mut v: ui.View<Msg>, key: str, title: str, value: str) {
+    let st = v.style(panel(8.0, ui.Insets.all(12.0)))
+    v.col(key, ui.Box { h: .Fill, gap: 4.0, style: st }) { mut v =>
+        let t = ink(mut v, 11.0, ui.FACE_MEDIUM, 0x94a3b8)
+        v.text("title", title, t)
+        let n = ink(mut v, 18.0, ui.FACE_BOLD, 0xf8fafc)
+        v.text("value", value, n)
+    }
+}
+
+fn meters_body(s: Bench, mut v: ui.View<Msg>) {
+    let sum: f32 = 0.0
+    let peak: f32 = 0.0
+    for m in s.meters { sum += m; peak = std.f32.max(peak, m) }
+    v.col("meters-body", ui.Box { h: .Fill, gap: 12.0 }) { mut v =>
+        v.row("summary", ui.Box { h: .Fixed(74.0), gap: 12.0 }) { mut v =>
+            tile(mut v, "m-avg", "Average Level", "${fixed(sum / 32.0 * 100.0, 1)}%")
+            tile(mut v, "m-pk", "Peak Level", "${fixed(peak * 100.0, 1)}%")
+            tile(mut v, "m-ch", "Channels", "32 Active")
+            tile(mut v, "m-cnt", "Counter", "${s.counter}")
+        }
+        let strips = v.style(panel(8.0, ui.Insets.all(16.0)))
+        v.row("strips", ui.Box { h: .Fill, gap: 6.0, align: .Center, justify: .SpaceBetween, style: strips }) { mut v =>
+            for i in 0..32u64 { strip(s, i, mut v) }
+        }
+    }
+}
+
+fn strip(s: Bench, i: u64, mut v: ui.View<Msg>) {
+    let lvl = s.meters[i]
+    v.col_ix(i, ui.Box { w: .Fixed(24.0), gap: 6.0, align: .Center }) { mut v =>
+        let db = ink(mut v, 9.0, ui.FACE_MEDIUM, 0x94a3b8)
+        v.text("db", signed(decibels(lvl), 0), db)
+        let track = v.style(ui.Style {
+            radius: 4.0, bg: .Some(rgb(0x0d1015)), border_w: 1.0, border: .Some(rgb(0x1f2633))
+        })
+        v.stack("track", ui.Box { w: .Fixed(20.0), h: .Fixed(TRACK_H), style: track }) { mut v =>
+            if s.live {
+                let fill = solid(mut v, 3.0, meter_color(lvl))
+                v.col("fill", ui.Box { w: .Fixed(20.0), h: .Fixed(TRACK_H), style: fill }) { mut v =>
+                    let _ = v.live_box(i.to_u32())
+                }
+            } else {
+                let bar_h = std.f32.max(lvl * TRACK_H, 2.0)
+                v.col("level", ui.Box { h: .Fill, justify: .End }) { mut v =>
+                    let fill = solid(mut v, 3.0, meter_color(lvl))
+                    v.rect("fill", ui.Box { w: .Fixed(20.0), h: .Fixed(bar_h), style: fill })
+                }
+                let y = std.f32.clamp((1.0 - s.peaks[i]) * (TRACK_H - 4.0), 0.0, TRACK_H - 4.0)
+                v.col("peak", ui.Box { h: .Fill, pad: ui.Insets { left: 0.0, top: y, right: 0.0, bottom: 0.0 } }) { mut v =>
+                    let mark = solid(mut v, 0.0, rgb(0xf8fafc))
+                    v.rect("mark", ui.Box { w: .Fixed(20.0), h: .Fixed(3.0), style: mark })
+                }
+            }
+        }
+        let ch = ink(mut v, 10.0, ui.FACE_SEMIBOLD, 0x64748b)
+        v.text("ch", pad2(i + 1), ch)
+    }
+}
+
+fn cards_body(s: Bench, mut v: ui.View<Msg>) {
+    v.scroll("card-scroll", ui.Box.fill()) { mut v =>
+        v.col("card-rows", ui.Box { gap: 8.0 }) { mut v =>
+            for r in 0..50u64 {
+                v.row_ix(r, ui.Box { gap: 8.0 }) { mut v =>
+                    for c in 0..4u64 { card(s, r * 4 + c, mut v) }
+                }
+            }
+        }
+    }
+}
+
+fn card(s: Bench, idx: u64, mut v: ui.View<Msg>) {
+    let value = s.cards[idx].value
+    let picked = s.selected == idx
+    let st = v.style(ui.Style {
+        radius: 6.0, pad: ui.Insets.all(10.0), border_w: 1.0
+        bg: .Some(rgb(if picked { 0x1e293b } else { 0x1a1e26 }))
+        border: .Some(rgb(if picked { 0x3b82f6 } else { 0x2a3140 }))
+    })
+    v.col_ix(idx, ui.Box { h: .Fixed(76.0), gap: 6.0, style: st }) { mut v =>
+        v.row("top", ui.Box { gap: 6.0, align: .Center }) { mut v =>
+            let dot = solid(mut v, 4.0, rgb(if s.cards[idx].active { 0x22c55e } else { 0x475569 }))
+            v.rect("dot", ui.Box { w: .Fixed(8.0), h: .Fixed(8.0), style: dot })
+            let name = ink(mut v, 12.0, ui.FACE_SEMIBOLD, 0xf1f5f9)
+            v.text("name", s.cards[idx].name, name)
+            v.space()
+            badge(mut v, s.cards[idx].tag, ui.Insets.xy(5.0, 1.0), 3.0, 0x242a36, 9.0, 0x93c5fd)
+        }
+        let groove = solid(mut v, 3.0, rgb(0x0d1015))
+        v.row("bar", ui.Box { h: .Fixed(6.0), style: groove }) { mut v =>
+            let fill = solid(mut v, 3.0, meter_color(value))
+            v.rect("fill", ui.Box { w: .Fixed(std.f32.max(value * 195.0, 4.0)), h: .Fixed(6.0), style: fill })
+        }
+        let txt = ink(mut v, 10.0, ui.FACE_MEDIUM, 0x94a3b8)
+        let pct = pad_n(fixed(value * 100.0, 1), 5, SPACE)
+        let db = pad_n(signed(decibels(value), 1), 5, SPACE)
+        v.text("val", "$pct%   $db dB", txt)
+    }
+    v.on_click(.Select(idx))
+}
+
+impl ui.App<Msg> for Bench {
+    fn draw(s: Bench, mut v: ui.View<Msg>) {
+        let root = v.style(ui.Style { bg: .Some(rgb(0x111318)), pad: ui.Insets.all(16.0) })
+        v.col("root", ui.Box { h: .Fill, gap: 12.0, style: root }) { mut v =>
+            header(s, mut v)
+            match s.mode {
+                .Idle => idle_body(s, mut v)
+                .Meters => meters_body(s, mut v)
+                .Grid | .Stress => cards_body(s, mut v)
+            }
+        }
+    }
+
+    fn on(mut s: Bench, msg: Msg, mut _cmds: ui.Cmds<Msg>) {
+        match msg {
+            .Dec => s.counter -= 1
+            .Inc => s.counter += 1
+            .Reset => s.counter = 0
+            .Show(m) => s.mode = m
+            .Select(i) => s.selected = i
+        }
+    }
+}
+
+// --- Entry -----------------------------------------------------------------------------------
+
+struct Config { mode: Mode = .Meters, duration_ns: Option<u64> = .None, warmup_ns: u64 = 1_000_000_000, live: bool = false }
+
+fn flag(arg: str, prefix: str) -> Option<str> {
+    try { .Some(std.text.strip_prefix(arg, prefix)?) } catch { std.NotFound {} => .None }
+}
+
+fn seconds(s: str) -> Option<u64> {
+    try { .Some((std.num.parse_f64(s)? * 1e9).to_u64()) } catch { std.Malformed { .. } => .None }
+}
+
+fn parse_config() -> Config needs { std.sys.Env } {
+    let cfg = Config {}
+    let i: u64 = 0
+    while std.sys.Env.arg(i) is .Some(a) {
+        i += 1
+        if a == "--live" { cfg.live = true }
+        if flag(a, "--mode=") is .Some(m) {
+            cfg.mode = if m == "idle" { .Idle } else if m == "grid" { .Grid } else if m == "stress" { .Stress } else { .Meters }
+        }
+        if flag(a, "--duration=") is .Some(d) { cfg.duration_ns = seconds(d) }
+        if flag(a, "--warmup=") is .Some(w) { cfg.warmup_ns = seconds(w) ?? cfg.warmup_ns }
+    }
+    cfg
+}
+
+pub fn main() -> u8 {
+    let t_main = std.perf.now_ns()
+    provide { ui.WindowHost, bench.metrics.ProcSys, std.sys.SystemEnv, std.sys.SystemStdio } {
+        run(t_main, parse_config())
+    }
+}
+
+fn live_values(s: Bench, mut out: Vec<ui.LiveBox>) {
+    out.clear()
+    for lvl in s.meters {
+        // Whole 1/64 pt steps keep `TRACK_H - h` exact: Blood refuses a box even one ulp outside its track.
+        let h = std.f32.floor(std.f32.max(lvl * TRACK_H, 2.0) * 64.0) / 64.0
+        out.push(ui.LiveBox { fill: meter_color(lvl), rect: .Some(ui.Rect.new(0.0, TRACK_H - h, 20.0, h)) })
+    }
+}
+
+fn run(t_main: u64, cfg: Config) -> u8 needs { ui.WindowHost, bench.metrics.ProcSys, std.sys.Stdio } {
+    let tag = if cfg.live { "blood-live-boxes" } else { "blood" }
+    let m = bench.metrics.Metrics.new(t_main, cfg.mode.name(), tag, cfg.warmup_ns, cfg.duration_ns)
+    let app = Bench { mode: cfg.mode, live: cfg.live, cards: make_cards() }
+    let sh = ui.Window.open(W, H, "BenchApp — Blood", .Dark, .Standard {})
+    if !sh.is_open() { return 2 }
+    defer sh.close()
+    let scene = ui.Scene.open<Msg>(4096, W, H)
+    let text = ui.OutlineText {}
+    let ev = std.buf.filled<ui.engine.HostEvent>(16, ui.engine.HostEvent { kind: 0u32, mods: 0u32, a: 0, b: 0, t_ns: 0u64 })
+    let boxes = Vec.with_capacity<ui.LiveBox>(32)
+
+    loop {
+        let animated = app.mode.animated()
+        // Animated modes pace exactly like the stock `ui.run`: a 16 ms poll cut short by the host's
+        // animation tick, then a blocking `Present(1)`. Static modes sleep in the host until input
+        // or the next measurement edge, so they cause no idle polling.
+        let wait_ms: u64 = if animated { 16 } else {
+            let now = std.perf.now_ns()
+            let edge = if m.measure_start is .Some(at) { at + (m.duration_ns ?? 3_600_000_000_000) } else { t_main + m.warmup_ns }
+            if edge > now { (edge - now) / 1_000_000 + 1 } else { 0 }
+        }
+        let open = {
+            let into: [ui.engine.HostEvent] = std.buf.slice_mut<ui.engine.HostEvent>(mut ev, 0u64, 16u64)
+            sh.poll_inputs(wait_ms, mut into, mut scene, mut app, text)
+        }
+        if !open { break }
+
+        let live = app.live && app.mode is .Meters
+        if animated {
+            app.advance((std.perf.now_ns() - t_main).to_f32() * 1e-9)
+            if !live { scene.invalidate() }
+        }
+        let kind = scene.step_host_with(app, mut sh) { a, mut v =>
+            let t0 = std.perf.now_ns()
+            ui.App.draw(a, mut v)
+            m.record_build(std.perf.now_ns() - t0)
+        }
+        let patched = false
+        if live {
+            live_values(app, mut boxes)
+            patched = sh.core.fb.apply_live(boxes.view_of())
+            if patched && kind is ui.engine.FrameKind.Idle { kind = .Paint }
+            // Nothing is painted after a refusal, so fall back to a full rebuild.
+            if !patched { scene.invalidate() }
+        }
+        if !(kind is ui.engine.FrameKind.Idle) {
+            let _ = sh.present(mut scene, kind, animated || scene.wants_frame())
+            if m.record_frame() { break }
+        }
+
+        if !animated {
+            let now = std.perf.now_ns()
+            if m.measure_start is .Some(at) {
+                if m.duration_ns is .Some(d) { if now - at >= d { m.emit_report(now); break } }
+            } else if now - t_main >= m.warmup_ns { m.start_measure(now) }
+        }
+    }
+    0
+}

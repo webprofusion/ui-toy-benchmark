@@ -1,0 +1,152 @@
+/// Startup, frame-pacing, build-time and process-CPU probes. Emits the same `READY` and
+/// `BENCH_RESULT=` lines as the Rune, GPUI Kit and AwAUI entries.
+namespace bench.metrics
+
+/// `HANDLE(-1)`, what `GetCurrentProcess()` returns.
+priv const SELF_PROCESS: u64 = 0xffff_ffff_ffff_ffff
+
+@repr(C) @derive(Copy)
+pub struct FileTime { lo: u32 = 0, hi: u32 = 0 }
+
+/// `PROCESS_MEMORY_COUNTERS`
+@repr(C) @derive(Copy)
+pub struct MemCounters {
+    cb: u32 = 72
+    page_faults: u32 = 0
+    peak_working_set: u64 = 0
+    working_set: u64 = 0
+    peak_paged: u64 = 0
+    paged: u64 = 0
+    peak_nonpaged: u64 = 0
+    nonpaged: u64 = 0
+    pagefile: u64 = 0
+    peak_pagefile: u64 = 0
+}
+
+pub extern service ProcSys {
+    fn times(process: u64, mut created: FileTime, mut exited: FileTime, mut kernel: FileTime, mut user: FileTime) -> i32 = "GetProcessTimes";
+    fn memory(process: u64, mut counters: MemCounters, cb: u32) -> i32 = "K32GetProcessMemoryInfo";
+}
+
+@derive(Copy)
+pub struct Rusage { user_s: f64 = 0.0, sys_s: f64 = 0.0, max_rss: u64 = 0 }
+
+/// 100 ns ticks to seconds.
+priv fn FileTime.secs(t: FileTime) -> f64 {
+    ((t.hi.to_u64() << 32u64) | t.lo.to_u64()).to_f64() * 1e-7
+}
+
+pub fn Rusage.read() -> Rusage needs { ProcSys } {
+    let created = FileTime {}
+    let exited = FileTime {}
+    let kernel = FileTime {}
+    let user = FileTime {}
+    let _ = ProcSys.times(SELF_PROCESS, mut created, mut exited, mut kernel, mut user)
+    let mem = MemCounters {}
+    let _ = ProcSys.memory(SELF_PROCESS, mut mem, 72u32)
+    Rusage { user_s: user.secs(), sys_s: kernel.secs(), max_rss: mem.peak_working_set }
+}
+
+pub struct Metrics {
+    pub t_main: u64
+    pub mode: str
+    pub framework: str
+    pub warmup_ns: u64
+    pub duration_ns: Option<u64>
+    first_build_ms: Option<f64> = .None
+    first_frame_ms: Option<f64> = .None
+    pub measure_start: Option<u64> = .None
+    usage: Rusage = Rusage {}
+    last_frame: u64 = 0
+    frame_ms: Vec<f64>
+    build_us: Vec<f64>
+    pub reported: bool = false
+}
+
+priv fn ms(ns: u64) -> f64 { ns.to_f64() * 1e-6 }
+
+pub fn Metrics.new(t_main: u64, move mode: str, move framework: str, warmup_ns: u64, duration_ns: Option<u64>) -> Metrics {
+    Metrics {
+        t_main, mode: move mode, framework: move framework, warmup_ns, duration_ns
+        frame_ms: Vec.with_capacity<f64>(2048)
+        build_us: Vec.with_capacity<f64>(2048)
+    }
+}
+
+pub fn Metrics.record_build(mut m: Metrics, elapsed_ns: u64) {
+    if m.first_build_ms is .None { m.first_build_ms = .Some(ms(std.perf.now_ns() - m.t_main)) }
+    if m.measure_start is .Some(_) { m.build_us.push(elapsed_ns.to_f64() * 1e-3) }
+}
+
+pub fn Metrics.start_measure(mut m: Metrics, now: u64) needs { ProcSys } {
+    m.measure_start = .Some(now)
+    m.usage = Rusage.read()
+    m.last_frame = now
+}
+
+/// Call once per presented frame. True when the measurement window has closed.
+pub fn Metrics.record_frame(mut m: Metrics) -> bool needs { ProcSys, std.sys.Stdio } {
+    let now = std.perf.now_ns()
+    if m.first_frame_ms is .None {
+        m.first_frame_ms = .Some(ms(now - m.t_main))
+        out("READY first_build_ms=${fx(m.first_build_ms ?? 0.0, 3)} first_frame_ms=${fx(m.first_frame_ms ?? 0.0, 3)}\n")
+    }
+    if now - m.t_main < m.warmup_ns { return false }
+    let .Some(start) = m.measure_start else {
+        m.start_measure(now)
+        return false
+    }
+    m.frame_ms.push(ms(now - m.last_frame))
+    m.last_frame = now
+    if m.duration_ns is .Some(d) {
+        if now - start >= d {
+            m.emit_report(now)
+            return true
+        }
+    }
+    false
+}
+
+priv fn fx(x: f64, decimals: u64) -> str { std.text.fmt_f64_fixed(x, decimals) }
+
+priv fn out(line: str) needs { std.sys.Stdio } {
+    try { std.sys.Stdio.write_out(line)? } catch { std.sys.IoError { .. } => () }
+}
+
+@derive(Copy)
+priv struct Stats { avg: f64 = 0.0, p50: f64 = 0.0, p95: f64 = 0.0, p99: f64 = 0.0 }
+
+priv fn pct(sorted: [f64], p: f64) -> f64 {
+    let at = std.f64.round((sorted.len - 1).to_f64() * p).to_u64()
+    sorted[if at < sorted.len { at } else { sorted.len - 1 }]
+}
+
+priv fn stats(vals: Vec<f64>) -> Stats {
+    if vals.len() == 0 { return Stats {} }
+    let sum: f64 = 0.0
+    for v in vals { sum += v }
+    let sorted = vals.clone()
+    sorted.sort()
+    let s = sorted.view_of()
+    Stats { avg: sum / vals.len().to_f64(), p50: pct(s, 0.50), p95: pct(s, 0.95), p99: pct(s, 0.99) }
+}
+
+pub fn Metrics.emit_report(mut m: Metrics, now: u64) needs { ProcSys, std.sys.Stdio } {
+    if m.reported { return }
+    m.reported = true
+    let elapsed = std.f64.max((now - (m.measure_start ?? m.t_main)).to_f64() * 1e-9, 1e-6)
+    let end = Rusage.read()
+    let user = std.f64.max(end.user_s - m.usage.user_s, 0.0)
+    let sys = std.f64.max(end.sys_s - m.usage.sys_s, 0.0)
+    let f = stats(m.frame_ms)
+    let b = stats(m.build_us)
+    let n = m.frame_ms.len()
+    let line = "BENCH_RESULT={\"framework\":\"${m.framework}\",\"backend\":\"D3D12\",\"mode\":\"${m.mode}\""
+    line.push(",\"first_build_ms\":${fx(m.first_build_ms ?? 0.0, 3)},\"first_frame_ms\":${fx(m.first_frame_ms ?? 0.0, 3)}")
+    line.push(",\"frames\":${n},\"elapsed_s\":${fx(elapsed, 3)},\"fps\":${fx(n.to_f64() / elapsed, 2)}")
+    line.push(",\"frame_ms_avg\":${fx(f.avg, 3)},\"frame_ms_p50\":${fx(f.p50, 3)},\"frame_ms_p95\":${fx(f.p95, 3)},\"frame_ms_p99\":${fx(f.p99, 3)}")
+    line.push(",\"build_us_avg\":${fx(b.avg, 2)},\"build_us_p50\":${fx(b.p50, 2)},\"build_us_p95\":${fx(b.p95, 2)}")
+    line.push(",\"cpu_user_s\":${fx(user, 4)},\"cpu_sys_s\":${fx(sys, 4)},\"cpu_pct\":${fx(100.0 * (user + sys) / elapsed, 2)}")
+    line.push(",\"max_rss_mb\":${fx(end.max_rss.to_f64() / 1048576.0, 2)}}\n")
+    out(line)
+}
