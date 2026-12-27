@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Benchmark runner for all four frameworks on Windows (Rune, GPUI Kit, AwAUI AOT/JIT, Blood).
+"""Benchmark runner for all five frameworks on Windows (Rune, GPUI Kit, AwAUI AOT/JIT, Blood, CushtyUI AOT/JIT).
 
 Same workloads, trial counts, warmups and window as the macOS harnesses. Trials are interleaved
 (round-robin over frameworks) so thermal or background drift hits every framework alike. Each trial
@@ -29,9 +29,11 @@ BINS = {
     "awaui-aot": ROOT / "bench-awaui" / "publish-aot" / "bench-awaui.exe",
     "awaui-jit": ROOT / "bench-awaui" / "bin" / "Release" / "net11.0" / "bench-awaui.exe",
     "blood": ROOT / "bench-blood" / "target" / "bench-blood.exe",
+    "cushty-aot": ROOT / "bench-cushty" / "publish-aot" / "bench-cushty.exe",
+    "cushty-jit": ROOT / "bench-cushty" / "bin" / "Release" / "net11.0" / "bench-cushty.exe",
 }
 LIVE_NAME = {"blood": "blood-live-boxes"}  # Blood's paint-only path cannot update text.
-LIVE = ["rune", "awaui-aot", "awaui-jit", "blood"]
+LIVE = ["rune", "awaui-aot", "awaui-jit", "blood"]  # GPUI Kit and CushtyUI have no equivalent.
 MODES = ["idle", "grid", "meters", "stress"]
 METRICS = [
     "fps", "frame_ms_avg", "frame_ms_p50", "frame_ms_p95", "frame_ms_p99",
@@ -218,7 +220,7 @@ def main():
     print(f"=== Startup ({a.startup_trials} interleaved trials, idle mode) ===", flush=True)
     for i in range(a.startup_trials):
         for n in a.only:
-            warm = "1.8" if n == "awaui-jit" else "0.6"
+            warm = "1.8" if n.endswith("-jit") else "0.6"
             startup[n].append(trial(f"startup:{n}:{i}", [BINS[n], "--mode=idle", f"--warmup={warm}", "--duration=0.1"], 99.0, STARTUP_NOISY_PCT))
     results = {"startup": {}, "scenarios": {}}
     for n, t in startup.items():
@@ -235,7 +237,7 @@ def main():
     print(f"\n=== Steady state ({a.trials} interleaved trials x {a.duration}s) ===", flush=True)
     for i in range(a.trials):
         for mode, n, live in plan:
-            warm = 2.5 if n == "awaui-jit" else 1.5
+            warm = 2.5 if n.endswith("-jit") else 1.5
             cmd = [BINS[n], f"--mode={mode}", f"--warmup={warm}", f"--duration={a.duration}"] + (["--live"] if live else [])
             name = LIVE_NAME.get(n, f"{n}-live") if live else n
             trials.setdefault((mode, name), []).append(trial(

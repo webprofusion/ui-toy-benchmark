@@ -1,17 +1,18 @@
-# UI Toy Benchmark: Rust Rune vs Rust GPUI Kit vs C# AwAUI (.NET 11) vs Blood
+# UI Toy Benchmark: Rust Rune vs Rust GPUI Kit vs C# AwAUI (.NET 11) vs Blood vs C# CushtyUI (.NET 11)
 
-A small, self-contained, apples-to-apples desktop UI benchmark comparing four GPU-accelerated cross-platform UI frameworks implementing the exact same interactive 1000×700 desktop application:
+A small, self-contained, apples-to-apples desktop UI benchmark comparing five GPU-accelerated cross-platform UI frameworks implementing the exact same interactive 1000×700 desktop application:
 
 - **[Rune](https://github.com/anomalyco/rune)** (`bench-rune/`, Rust — `wgpu` backend + Windfoil/Parley text)
 - **[GPUI Kit](https://gpui-kit.com)** (`bench-gpui/`, Rust — `gpui-kit` / `gpui` native renderer + `gpui-component`)
 - **[AwAUI](https://awaui.com)** (`bench-awaui/`, C# / .NET 11 — pure C# code-first `Component.Build()`, measured under **both NativeAOT and JIT**)
 - **[Blood](https://blood-lang.org/)** (`bench-blood/`, Blood — its first-party `ui` package, Direct3D 12 + DirectWrite on Windows). Windows only here: Blood has no Intel macOS build. Blood describes itself as early pre-alpha, and its Windows support as experimental.
+- **[CushtyUI](https://github.com/Geevo/CushtyUI)** (`bench-cushty/`, C# / .NET 11 — pure C# immediate-style `Render()` over a retained tree, Direct3D 11 on Windows, drawn on its own render thread; measured under **both NativeAOT and JIT**). Measured on Windows only so far. CushtyUI is at version 0.1 and says its API may change before 1.0.
 
 There are two sets of results, and they are **not comparable with each other**: the machines, operating systems and framework versions all differ.
 
 | Results | Frameworks | Versions |
 |---|---|---|
-| [Windows](#windows-results), December 2026 | All four | Latest at the time |
+| [Windows](#windows-results), December 2026 | All five | Latest at the time |
 | [macOS](#macos-results) | Rune, GPUI Kit, AwAUI | Older (listed below) |
 
 ---
@@ -23,7 +24,7 @@ Each implementation renders the same 1000×700 dark UI (`#111318` canvas, `#1a1e
 1. **`idle`** — 12 static KPI cards (3×4 grid), zero background timers or frame wakes. Measures idle CPU and baseline memory footprint.
 2. **`grid`** — 200 static scrollable clickable cards (4×50 grid) with status dots, badges, progress bars, and formatted numeric labels.
 3. **`meters`** — 4 summary KPI tiles + 32 live-animated vertical level meters with peak-hold markers and dB readouts updating every VSync frame.
-   - Tested both with **standard full-tree rebuild** (`view()` / `render()` / `Build()`) and, where supported, with **zero-rebuild live bindings** (`--live`: Rune's `Live<f32>` + `LiveText` and AwAUI's `Element.SetVisualOverride(in VisualProps)` + `Text.BindFormatted<T>`). Blood's equivalent, `apply_live`, updates boxes but not text, so it does less work than the others and is reported separately.
+   - Tested both with **standard full-tree rebuild** (`view()` / `render()` / `Build()`) and, where supported, with **zero-rebuild live bindings** (`--live`: Rune's `Live<f32>` + `LiveText` and AwAUI's `Element.SetVisualOverride(in VisualProps)` + `Text.BindFormatted<T>`). Blood's equivalent, `apply_live`, updates boxes but not text, so it does less work than the others and is reported separately. GPUI Kit and CushtyUI have no equivalent: CushtyUI always describes the whole window again when an app value changes.
 4. **`stress`** — The 200-card scrollable grid with **all 200 cards** updating their value bar, active indicator, and formatted percentage/dB string on every frame.
 
 ---
@@ -40,28 +41,29 @@ Each implementation renders the same 1000×700 dark UI (`#111318` canvas, `#1a1e
   - `gpui-kit` `1.1.0`
   - `AwAUI.Desktop.Windows` `0.3.10`
   - Blood `ui` @ `anomalyco/blood` rev `0121ca79f9917b5666866230dedfb3e1eadce3dd` (`dev`, 23 Dec 2026), built with the released 0.0.19 compiler. The release's own `ui` package has a CPU problem on Windows that `dev` fixes; [see below](#blood-before-and-after-the-vsync-fix).
+  - `CushtyUI` `0.1.0`
 - **Methodology:** Same workloads, trial counts, warmups and durations as on macOS. Trials are interleaved across frameworks. Each one starts only when the PC is quiet, and is rerun if other programs used more than 10% of the CPU (20% for the one-second startup trials, because launching an app causes some system load itself) or, in animated modes, if the window lost focus. CPU time comes from `GetProcessTimes`, whose 15.6 ms resolution makes 0.39% the smallest non-zero reading. Raw per-trial data is in [`results/windows-x86_64-ryzen7-8845HS/`](results/windows-x86_64-ryzen7-8845HS/).
 
 ### 1. Build & Binary Metrics (release builds, warm package cache)
 
-| Metric | Rune | GPUI Kit | AwAUI NativeAOT | AwAUI JIT | Blood |
-|---|---:|---:|---:|---:|---:|
-| Packages locked | 78 crates | 800 crates | 20 NuGet pkgs | 20 NuGet pkgs | **7 Blood pkgs** |
-| Clean release build | 4m 48s | 3m 37s | 13.6s | **3.7s** | 8.1s |
-| Incremental release rebuild (median) | 10.4s | 3.5s | 8.8s | **0.55s** | 2.3s |
-| Binary size | 46.00 MiB | 17.00 MiB | 10.29 MiB | 5.52 MiB* (24 files) | **1.25 MiB** |
-| Source LOC | 907 | 903 | 962 | 962 | **589** |
+| Metric | Rune | GPUI Kit | AwAUI NativeAOT | AwAUI JIT | Blood | CushtyUI NativeAOT | CushtyUI JIT |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Packages locked | 78 crates | 800 crates | 20 NuGet pkgs | 20 NuGet pkgs | 7 Blood pkgs | **1 NuGet pkg** | **1 NuGet pkg** |
+| Clean release build | 4m 48s | 3m 37s | 15.9s | **3.0s** | 8.1s | 10.7s | **3.4s** |
+| Incremental release rebuild (median) | 10.4s | 3.5s | 8.1s | **0.57s** | 2.3s | 4.9s | **0.51s** |
+| Binary size | 46.00 MiB | 17.00 MiB | 10.29 MiB | 5.52 MiB* (24 files) | **1.25 MiB** | 6.35 MiB | 4.44 MiB* (13 files) |
+| Source LOC | 907 | 903 | 962 | 962 | **589** | 632 | 632 |
 
-> \* Also requires the .NET 11 runtime. Build times are single clean builds, not medians. Other programs were using roughly 6–30% of the CPU during these builds (for AwAUI that includes .NET's own build servers), so treat the times as approximate. Blood's figures use a prebuilt standard library, as a normal toolchain install would.
+> \* Also requires the .NET 11 runtime. The Rust and Blood build times are from 23 December and the C# ones from 27 December. Rust and Blood clean builds are single runs, with other programs using roughly 6–30% of the CPU; C# clean builds are medians of three with the compiler started cold, and varied by up to about 50% between runs, so treat all of them as approximate. The two JIT builds' times are too close to call, so both are in bold. Blood's figures use a prebuilt standard library, as a normal toolchain install would.
 
 ### 2. Startup Latency (5-trial median, `idle` mode)
 
-| Metric | Rune | GPUI Kit | AwAUI NativeAOT | AwAUI JIT | Blood |
-|---|---:|---:|---:|---:|---:|
-| `main()` → first `view()`/`render()`/`Build()`/`draw()` | **14.8 ms** | 217.7 ms | 18.5 ms | 219.6 ms | 187.7 ms |
-| `main()` → first frame | **52.8 ms** | 228.1 ms | 97.3 ms | 557.4 ms | 201.0 ms |
+| Metric | Rune | GPUI Kit | AwAUI NativeAOT | AwAUI JIT | Blood | CushtyUI NativeAOT | CushtyUI JIT |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `main()` → first `view()`/`render()`/`Build()`/`draw()`/`Render()` | **16.1 ms** | 219.0 ms | 20.1 ms | 213.2 ms | 197.6 ms | 20.5 ms | 110.9 ms |
+| `main()` → first frame | **56.9 ms** | 235.2 ms | 96.0 ms | 554.6 ms | 211.5 ms | 78.0 ms | 281.8 ms |
 
-> The clock starts in each app's `main()`, so process and runtime loading is not included. That flatters AwAUI JIT the most.
+> The clock starts in each app's `main()`, so process and runtime loading is not included. That flatters the JIT builds the most. CushtyUI's first frame is the first one with the page in it: under JIT it presents an empty window about 100 ms earlier, which is not counted.
 
 ### 3. Steady-State Runtime Performance & Resources (3-trial median, 4.0s window)
 
@@ -69,30 +71,38 @@ CPU is a percentage of one core.
 
 | Workload | Framework | FPS | Frame p50 / p95 / p99 | Tree Build p50 | Process CPU% | Working set | Private working set |
 |---|---|---:|---|---:|---:|---:|---:|
-| **`idle`** (12 KPI cards) | **Rune** | 0.00 | — | 0 µs | 0.00% | 130.8 MB | 82.6 MB |
-| | **GPUI Kit** | 0.00 | — | 0 µs | 0.00% | 66.3 MB | 30.8 MB |
-| | **AwAUI NativeAOT** | 0.00 | — | 0 µs | 0.00% | **59.3 MB** | **26.3 MB** |
-| | **AwAUI JIT** | 0.00 | — | 0 µs | 0.00% | 93.2 MB | 36.7 MB |
-| | **Blood** | 0.00 | — | 0 µs | 0.00% | 108.0 MB | 78.7 MB |
-| **`grid`** (200 static cards) | **Rune** | 0.00 | — | 0 µs | 0.00% | 134.3 MB | 85.6 MB |
-| | **GPUI Kit** | 0.00 | — | 0 µs | 0.39% | 76.5 MB | 41.2 MB |
-| | **AwAUI NativeAOT** | 0.00 | — | 0 µs | 0.00% | **65.6 MB** | **32.4 MB** |
-| | **AwAUI JIT** | 0.00 | — | 0 µs | 0.39% | 99.1 MB | 42.3 MB |
-| | **Blood** | 0.00 | — | 0 µs | 0.00% | 110.4 MB | 81.2 MB |
-| **`meters`** (32 live meters, full rebuild) | **Rune** | 60.00 | 16.66 / 17.73 / 18.45 ms | 83.8 µs | 39.45% | 133.5 MB | 84.9 MB |
-| | **GPUI Kit** | 59.99 | 16.62 / 17.70 / 18.26 ms | 221.6 µs | 14.06% | **67.3 MB** | **31.9 MB** |
-| | **AwAUI NativeAOT** | 59.18 | 17.00 / 18.00 / 26.07 ms | 83.1 µs | **13.25%** | 74.5 MB | 41.2 MB |
-| | **AwAUI JIT** | 59.30 | 16.98 / 18.02 / 27.83 ms | 70.4 µs | 35.54% | 129.8 MB | 66.7 MB |
-| | **Blood** | 59.99 | **16.62 / 17.37 / 17.68 ms** | **46.3 µs** | 24.60% | 112.2 MB | 82.8 MB |
-| **`meters` zero-rebuild fast path** | **Rune (`Live<T>` + `LiveText`)** | 59.99 | 16.66 / 17.77 / 18.26 ms | 0.0 µs | 38.67% | 154.3 MB | 105.2 MB |
-| | **AwAUI NativeAOT (`SetVisualOverride` + `BindFormatted`)** | 58.72 | 17.01 / 17.65 / 18.05 ms | 0.0 µs | **8.56%** | **65.8 MB** | **32.5 MB** |
-| | **AwAUI JIT (`SetVisualOverride` + `BindFormatted`)** | 58.73 | **17.01 / 17.54 / 17.82 ms** | 0.0 µs | 9.75% | 111.3 MB | 50.6 MB |
-| | **Blood (`apply_live`, boxes only)†** | 60.00 | 16.62 / 17.35 / 17.92 ms | 0.0 µs | 23.04% | 111.7 MB | 82.3 MB |
-| **`stress`** (200 live cards updating every frame) | **Rune** | 60.00 | 16.65 / 18.68 / 19.15 ms | 428.2 µs | 56.61% | 139.5 MB | 91.0 MB |
-| | **GPUI Kit** | 59.99 | **16.66 / 17.79 / 18.30 ms** | 1,345.6 µs | 77.32% | **78.7 MB** | **43.4 MB** |
-| | **AwAUI NativeAOT** | 63.55‡ | 16.45 / 23.57 / 29.25 ms | 280.5 µs | **16.74%** | 86.7 MB | 53.2 MB |
-| | **AwAUI JIT** | 61.86‡ | 16.50 / 24.49 / 34.17 ms | **228.2 µs** | 58.85% | 138.1 MB | 74.9 MB |
-| | **Blood** | 60.00 | 16.65 / 17.73 / 18.56 ms | 267.6 µs | 34.76% | 115.8 MB | 86.4 MB |
+| **`idle`** (12 KPI cards) | **Rune** | 0.00 | — | 0 µs | 0.00% | 133.2 MB | 85.3 MB |
+| | **GPUI Kit** | 0.00 | — | 0 µs | 0.78% | 69.8 MB | 34.8 MB |
+| | **AwAUI NativeAOT** | 0.00 | — | 0 µs | 0.00% | 58.9 MB | 26.4 MB |
+| | **AwAUI JIT** | 0.00 | — | 0 µs | 0.00% | 92.7 MB | 36.6 MB |
+| | **Blood** | 0.00 | — | 0 µs | 0.00% | 107.7 MB | 78.9 MB |
+| | **CushtyUI NativeAOT** | 0.00 | — | 0 µs | 0.00% | **48.2 MB** | **21.1 MB** |
+| | **CushtyUI JIT** | 0.00 | — | 0 µs | 0.00% | 72.7 MB | 26.1 MB |
+| **`grid`** (200 static cards) | **Rune** | 0.00 | — | 0 µs | 0.00% | 136.8 MB | 88.4 MB |
+| | **GPUI Kit** | 0.00 | — | 0 µs | 0.78% | 80.0 MB | 45.1 MB |
+| | **AwAUI NativeAOT** | 0.00 | — | 0 µs | 0.00% | 65.2 MB | **32.5 MB** |
+| | **AwAUI JIT** | 0.00 | — | 0 µs | 0.00% | 98.6 MB | 42.2 MB |
+| | **Blood** | 0.00 | — | 0 µs | 0.00% | 117.1 MB | 88.3 MB |
+| | **CushtyUI NativeAOT** | 0.00 | — | 0 µs | 0.00% | **61.8 MB** | 34.5 MB |
+| | **CushtyUI JIT** | 0.00 | — | 0 µs | 0.00% | 86.0 MB | 39.2 MB |
+| **`meters`** (32 live meters, full rebuild) | **Rune** | 60.00 | 16.62 / 17.82 / 18.55 ms | 78.5 µs | 39.45% | 145.4 MB | 97.1 MB |
+| | **GPUI Kit** | 60.00 | 16.66 / 17.63 / 18.33 ms | 252.6 µs | 14.45% | 66.9 MB | 31.9 MB |
+| | **AwAUI NativeAOT** | 59.44 | 17.02 / 18.17 / 27.24 ms | 87.3 µs | 14.42% | 74.1 MB | 41.2 MB |
+| | **AwAUI JIT** | 59.71 | 16.99 / 18.20 / 30.18 ms | 72.1 µs | 35.91% | 129.2 MB | 66.6 MB |
+| | **Blood** | 59.99 | 16.65 / 17.44 / 19.47 ms | **47.1 µs** | 24.21% | 115.7 MB | 86.8 MB |
+| | **CushtyUI NativeAOT** | 59.50 | 16.64 / 17.11 / 30.31 ms | 77.3 µs | 7.81% | **53.4 MB** | **26.2 MB** |
+| | **CushtyUI JIT** | 59.85 | **16.64 / 17.12 / 17.27 ms** | 79.0 µs | **5.84%** | 90.3 MB | 40.7 MB |
+| **`meters` zero-rebuild fast path** | **Rune (`Live<T>` + `LiveText`)** | 59.99 | 16.64 / 17.82 / 19.53 ms | 0.0 µs | 35.79% | 156.6 MB | 107.8 MB |
+| | **AwAUI NativeAOT (`SetVisualOverride` + `BindFormatted`)** | 58.70 | 17.02 / 17.64 / 18.75 ms | 0.0 µs | 8.20% | **65.3 MB** | **32.5 MB** |
+| | **AwAUI JIT (`SetVisualOverride` + `BindFormatted`)** | 58.68 | **17.02 / 17.62 / 18.58 ms** | 0.0 µs | **7.02%** | 106.3 MB | 46.0 MB |
+| | **Blood (`apply_live`, boxes only)†** | 60.00 | 16.64 / 17.40 / 18.62 ms | 0.0 µs | 22.66% | 115.2 MB | 86.2 MB |
+| **`stress`** (200 live cards updating every frame) | **Rune** | 59.99 | 16.68 / 18.74 / 19.68 ms | 496.0 µs | 60.93% | 141.5 MB | 93.2 MB |
+| | **GPUI Kit** | 60.00 | **16.67 / 17.74 / 18.36 ms** | 1,345.9 µs | 75.48% | 78.4 MB | 43.5 MB |
+| | **AwAUI NativeAOT** | 63.75‡ | 16.31 / 24.40 / 30.89 ms | 281.0 µs | **16.80%** | 86.2 MB | 53.2 MB |
+| | **AwAUI JIT** | 62.52‡ | 16.30 / 25.65 / 34.56 ms | **224.9 µs** | 56.59% | 137.8 MB | 75.1 MB |
+| | **Blood** | 59.99 | 16.61 / 17.99 / 18.86 ms | 272.5 µs | 37.49% | 119.3 MB | 90.4 MB |
+| | **CushtyUI NativeAOT** | 59.80 | 16.65 / 30.22 / 30.73 ms | 434.7 µs | 21.80% | **65.7 MB** | **38.4 MB** |
+| | **CushtyUI JIT** | 59.84 | 16.67 / 17.16 / 18.67 ms | 432.7 µs | 19.09% | 102.2 MB | 52.5 MB |
 
 > † Blood's meter bars move but its dB labels and counters stay still, so this row does less work than the others and is left out of the bold comparisons.
 >
@@ -112,10 +122,11 @@ Both versions held 60 fps. The `dev` package also contains other changes, so the
 ### Observations
 
 - **Every framework kept up with the 60 Hz display** in both animated workloads, so CPU, frame pacing and memory separate them better than frame rate does.
-- **Blood** produced by far the smallest binary (**1.25 MiB**), the fastest `meters` tree builds (**46 µs**) and the steadiest `meters` frame pacing (p99 **17.68 ms**). It also built much faster than the Rust apps, both clean (**8.1s**) and incrementally (**2.3s**). Its CPU use is mid-pack, and it uses more memory than GPUI Kit or AwAUI NativeAOT.
-- **AwAUI NativeAOT** used the least CPU in every animated workload and the least memory when static, but in the full-rebuild workloads its p99 frame times (**26–29 ms**) were worse than every framework's except its own JIT build.
-- **Rune** was the fastest to its first frame (**53 ms**). It had the largest binary and working set.
-- **GPUI Kit** used little CPU in `meters` (**14%**) and the least memory in both full-rebuild animated workloads, but the most CPU in `stress` (**77%**), where its tree builds are the slowest (1.3 ms).
+- **CushtyUI** used the least CPU in full-rebuild `meters` (**6–8%** of a core, against 14% for the next best), about as little as AwAUI's zero-rebuild path, and its NativeAOT build had the smallest working set in every workload it ran. Its JIT build had the steadiest `meters` frame pacing (p99 **17.27 ms**). The NativeAOT build was less even: in `stress` at least 1 frame in 20 took about 30 ms in every trial (p95 **30.22 ms**), which the JIT build's p95 does not show. We have not found out why. Its tree builds in `stress` (433–435 µs) are slower than AwAUI's or Blood's.
+- **Blood** produced by far the smallest binary (**1.25 MiB**) and the fastest `meters` tree builds (**47 µs**). It also built much faster than the Rust apps, both clean (**8.1s**) and incrementally (**2.3s**). Its CPU use is mid-pack, and it uses more memory than GPUI Kit or either C# framework's NativeAOT build.
+- **AwAUI NativeAOT** used the least CPU in `stress` (**17%**) and the least private memory in `grid`. Its p99 frame times in the full-rebuild workloads (**27–31 ms**) were, like those of its JIT build and CushtyUI NativeAOT, well behind the other apps' (17–20 ms).
+- **Rune** was the fastest to its first frame (**57 ms**), ahead of CushtyUI NativeAOT (78 ms) and AwAUI NativeAOT (96 ms). It had the largest binary and working set.
+- **GPUI Kit** used little CPU in `meters` (**14%**) and had the best p99 in `stress` (**18.36 ms**), but it used the most CPU in `stress` (**75%**), where its tree builds are the slowest (1.3 ms).
 
 ---
 
@@ -219,14 +230,18 @@ cargo build --release --locked --manifest-path bench-gpui\Cargo.toml
 dotnet build -c Release bench-awaui\bench-awaui.csproj
 dotnet publish -c Release -r win-x64 -p:PublishAot=true -o bench-awaui\publish-aot bench-awaui\bench-awaui.csproj
 
-# 3. Build Blood (run inside bench-blood)
+# 3. Build CushtyUI (.NET 11 JIT + NativeAOT)
+dotnet build -c Release bench-cushty\bench-cushty.csproj
+dotnet publish -c Release -r win-x64 -p:PublishAot=true -o bench-cushty\publish-aot bench-cushty\bench-cushty.csproj
+
+# 4. Build Blood (run inside bench-blood)
 blood build --release bench.app.main -o target\bench-blood.exe
 
-# 4. Run everything. Test windows open and take focus; an interrupted run continues where it stopped.
+# 5. Run everything. Test windows open and take focus; an interrupted run continues where it stopped.
 python scripts\run_bench_windows.py --out results\my-pc\results.json
 ```
 
 ### Caveats
 This is intentionally a **toy benchmark** covering a single 1000×700 synthetic dashboard/meter/card-grid app on one Windows PC and one Intel Mac. Real-world applications will vary substantially depending on text complexity, custom vector/shader rendering, virtualization (`ItemsRepeater` / virtual lists), accessibility trees, and platform GPU drivers (Apple Silicon, other Windows GPUs, Linux Vulkan/GLES, WebAssembly).
 
-The four apps share one layout spec but are not pixel-identical. On Windows, GPUI Kit's buttons follow the system's light theme, Rune's colors look slightly paler, and AwAUI shows a horizontal scrollbar in `meters`, where the shared layout makes the 32nd meter overflow slightly.
+The five apps share one layout spec but are not pixel-identical. On Windows, GPUI Kit's buttons follow the system's light theme, Rune's colors look slightly paler, and AwAUI shows a horizontal scrollbar in `meters`, where the shared layout makes the 32nd meter overflow slightly. CushtyUI adjusts text colors to keep a minimum contrast, so its active mode button has a dark label. Its default spring animations are turned off, because the other apps have no transitions.
