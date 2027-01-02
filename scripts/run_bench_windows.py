@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Benchmark runner for all five frameworks on Windows (Rune, GPUI Kit, AwAUI AOT/JIT, Blood, CushtyUI AOT/JIT).
+"""Benchmark runner for all six frameworks on Windows (Rune, GPUI Kit, AwAUI, Blood, CushtyUI, WinUI 3; C# as AOT and JIT).
 
 Same workloads, trial counts, warmups and window as the macOS harnesses. Trials are interleaved
 (round-robin over frameworks) so thermal or background drift hits every framework alike. Each trial
@@ -31,9 +31,11 @@ BINS = {
     "blood": ROOT / "bench-blood" / "target" / "bench-blood.exe",
     "cushty-aot": ROOT / "bench-cushty" / "publish-aot" / "bench-cushty.exe",
     "cushty-jit": ROOT / "bench-cushty" / "bin" / "Release" / "net11.0" / "bench-cushty.exe",
+    "winui-aot": ROOT / "bench-winui" / "publish-aot" / "bench-winui.exe",
+    "winui-jit": ROOT / "bench-winui" / "bin" / "Release" / "net11.0-windows10.0.26100.0" / "bench-winui.exe",
 }
 LIVE_NAME = {"blood": "blood-live-boxes"}  # Blood's paint-only path cannot update text.
-LIVE = ["rune", "awaui-aot", "awaui-jit", "blood"]  # GPUI Kit and CushtyUI have no equivalent.
+LIVE = ["rune", "awaui-aot", "awaui-jit", "blood", "winui-aot", "winui-jit"]  # GPUI Kit and CushtyUI have no equivalent.
 MODES = ["idle", "grid", "meters", "stress"]
 METRICS = [
     "fps", "frame_ms_avg", "frame_ms_p50", "frame_ms_p95", "frame_ms_p99",

@@ -220,5 +220,73 @@
       "s": 4.59,
       "busy_before_pct": 2.1
     }
+  ],
+  "winui-jit:clean": [
+    {
+      "s": 13.12,
+      "busy_before_pct": 6.4
+    },
+    {
+      "s": 13.52,
+      "busy_before_pct": 4.9
+    },
+    {
+      "s": 12.95,
+      "busy_before_pct": 2.3
+    }
+  ],
+  "winui-jit:incremental": [
+    {
+      "s": 9.33,
+      "busy_before_pct": 9.0
+    },
+    {
+      "s": 8.36,
+      "busy_before_pct": 9.8
+    },
+    {
+      "s": 7.27,
+      "busy_before_pct": 6.1
+    }
+  ],
+  "winui-aot:clean": [
+    {
+      "s": 20.21,
+      "busy_before_pct": 4.2
+    },
+    {
+      "s": 21.56,
+      "busy_before_pct": 1.1
+    },
+    {
+      "s": 21.42,
+      "busy_before_pct": 11.3
+    }
+  ],
+  "winui-aot:incremental": [
+    {
+      "s": 14.51,
+      "busy_before_pct": 2.2
+    },
+    {
+      "s": 13.22,
+      "busy_before_pct": 7.2
+    },
+    {
+      "s": 13.06,
+      "busy_before_pct": 7.9
+    }
+  ],
+  "winui-aot:final": [
+    {
+      "s": 13.3,
+      "busy_before_pct": 3.0
+    }
+  ],
+  "winui-jit:final": [
+    {
+      "s": 9.85,
+      "busy_before_pct": 3.9
+    }
   ]
 }
