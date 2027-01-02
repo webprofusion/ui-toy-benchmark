@@ -7,6 +7,6 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="CushtyUI" Version="0.1.0" />
+    <PackageReference Include="CushtyUI" Version="0.3.0" />
   </ItemGroup>
 </Project>

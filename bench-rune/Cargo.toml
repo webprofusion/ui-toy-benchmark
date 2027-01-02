@@ -4,5 +4,5 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-rune = { git = "https://github.com/anomalyco/rune", rev = "080b6271e3f0d3e15b2d7c0a718265217a6a8084" }
+rune = { git = "https://github.com/anomalyco/rune", rev = "09d65b0d22b6017ebb33a4d1a5957f12b458c108" }
 libc = "0.2"

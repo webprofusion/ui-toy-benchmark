@@ -1,0 +1,224 @@
+{
+  "rune:clean": [
+    {
+      "s": 222.02,
+      "busy_before_pct": 1.0
+    }
+  ],
+  "rune:incremental": [
+    {
+      "s": 9.43,
+      "busy_before_pct": 1.7
+    },
+    {
+      "s": 9.24,
+      "busy_before_pct": 0.8
+    },
+    {
+      "s": 9.48,
+      "busy_before_pct": 1.6
+    }
+  ],
+  "rune:final": [
+    {
+      "s": 9.76,
+      "busy_before_pct": 1.2
+    }
+  ],
+  "gpui:clean": [
+    {
+      "s": 186.22,
+      "busy_before_pct": 9.5
+    }
+  ],
+  "gpui:incremental": [
+    {
+      "s": 4.3,
+      "busy_before_pct": 1.6
+    },
+    {
+      "s": 4.23,
+      "busy_before_pct": 1.2
+    },
+    {
+      "s": 4.25,
+      "busy_before_pct": 3.1
+    }
+  ],
+  "gpui:final": [
+    {
+      "s": 4.23,
+      "busy_before_pct": 1.2
+    }
+  ],
+  "awaui-jit:clean": [
+    {
+      "s": 3.21,
+      "busy_before_pct": 2.4
+    },
+    {
+      "s": 3.01,
+      "busy_before_pct": 1.7
+    },
+    {
+      "s": 2.91,
+      "busy_before_pct": 3.7
+    }
+  ],
+  "awaui-jit:incremental": [
+    {
+      "s": 0.85,
+      "busy_before_pct": 6.8
+    },
+    {
+      "s": 0.72,
+      "busy_before_pct": 8.1
+    },
+    {
+      "s": 0.36,
+      "busy_before_pct": 10.9
+    }
+  ],
+  "awaui-aot:clean": [
+    {
+      "s": 14.91,
+      "busy_before_pct": 11.8
+    },
+    {
+      "s": 14.32,
+      "busy_before_pct": 9.6
+    },
+    {
+      "s": 13.88,
+      "busy_before_pct": 2.8
+    }
+  ],
+  "awaui-aot:incremental": [
+    {
+      "s": 10.22,
+      "busy_before_pct": 4.0
+    },
+    {
+      "s": 10.53,
+      "busy_before_pct": 1.7
+    },
+    {
+      "s": 9.09,
+      "busy_before_pct": 6.4
+    }
+  ],
+  "awaui-aot:final": [
+    {
+      "s": 10.07,
+      "busy_before_pct": 2.5
+    }
+  ],
+  "awaui-jit:final": [
+    {
+      "s": 0.75,
+      "busy_before_pct": 6.3
+    }
+  ],
+  "cushty-jit:clean": [
+    {
+      "s": 3.35,
+      "busy_before_pct": 6.3
+    },
+    {
+      "s": 3.2,
+      "busy_before_pct": 3.9
+    },
+    {
+      "s": 3.03,
+      "busy_before_pct": 4.7
+    }
+  ],
+  "cushty-jit:incremental": [
+    {
+      "s": 0.63,
+      "busy_before_pct": 4.1
+    },
+    {
+      "s": 0.97,
+      "busy_before_pct": 9.3
+    },
+    {
+      "s": 0.37,
+      "busy_before_pct": 3.5
+    }
+  ],
+  "cushty-aot:clean": [
+    {
+      "s": 10.43,
+      "busy_before_pct": 2.4
+    },
+    {
+      "s": 9.96,
+      "busy_before_pct": 11.5
+    },
+    {
+      "s": 9.61,
+      "busy_before_pct": 4.7
+    }
+  ],
+  "cushty-aot:incremental": [
+    {
+      "s": 6.13,
+      "busy_before_pct": 5.3
+    },
+    {
+      "s": 6.05,
+      "busy_before_pct": 6.1
+    },
+    {
+      "s": 5.69,
+      "busy_before_pct": 11.7
+    }
+  ],
+  "cushty-aot:final": [
+    {
+      "s": 5.38,
+      "busy_before_pct": 3.5
+    }
+  ],
+  "cushty-jit:final": [
+    {
+      "s": 0.8,
+      "busy_before_pct": 1.7
+    }
+  ],
+  "blood:clean": [
+    {
+      "s": 13.41,
+      "busy_before_pct": 4.1
+    },
+    {
+      "s": 13.58,
+      "busy_before_pct": 4.5
+    },
+    {
+      "s": 13.43,
+      "busy_before_pct": 7.3
+    }
+  ],
+  "blood:incremental": [
+    {
+      "s": 4.69,
+      "busy_before_pct": 1.2
+    },
+    {
+      "s": 4.7,
+      "busy_before_pct": 1.8
+    },
+    {
+      "s": 4.63,
+      "busy_before_pct": 3.3
+    }
+  ],
+  "blood:final": [
+    {
+      "s": 4.59,
+      "busy_before_pct": 2.1
+    }
+  ]
+}
